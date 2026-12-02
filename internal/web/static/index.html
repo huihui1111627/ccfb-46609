@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雪场节点资源管理面板</title>
+<style>
+  :root {
+    --bg: #0f141b; --panel: #171f2a; --panel2: #1e2836; --line: #2a384a;
+    --txt: #dce6f2; --dim: #8ba0b8; --accent: #4ea1ff; --ok: #3fce7e;
+    --warn: #f2b544; --bad: #ff6b6b; --purple: #b58dff;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt);
+    font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  header { padding:14px 22px; background:var(--panel); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .clock { color:var(--accent); font-variant-numeric:tabular-nums; }
+  .controls { display:flex; gap:8px; margin-left:auto; flex-wrap:wrap; }
+  button { background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+    border-radius:6px; padding:6px 12px; cursor:pointer; font-size:12px; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  main { padding:18px 22px; display:grid; gap:16px;
+    grid-template-columns: repeat(12, 1fr); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding:14px 16px; min-width:0; }
+  .panel h2 { font-size:13px; margin:0 0 10px; color:var(--dim); font-weight:600;
+    letter-spacing:.5px; text-transform:uppercase; }
+  .col-4 { grid-column: span 4; } .col-6 { grid-column: span 6; }
+  .col-8 { grid-column: span 8; } .col-12 { grid-column: span 12; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th,td { padding:7px 8px; text-align:left; border-bottom:1px solid var(--line);
+    vertical-align:top; white-space:nowrap; }
+  th { color:var(--dim); font-weight:600; position:sticky; top:0; background:var(--panel); }
+  td.wrap,th.wrap { white-space:normal; }
+  .num { font-variant-numeric:tabular-nums; text-align:right; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px;
+    border:1px solid var(--line); }
+  .tag.Effective { color:var(--ok); border-color:var(--ok); }
+  .tag.Queued { color:var(--accent); border-color:var(--accent); }
+  .tag.Temporary { color:var(--warn); border-color:var(--warn); }
+  .tag.Impossible,.tag.Failed,.tag.Rejected { color:var(--bad); border-color:var(--bad); }
+  .tag.Applying { color:var(--purple); border-color:var(--purple); }
+  .tag.Superseded { color:var(--dim); }
+  .tag.Guaranteed { color:var(--ok); border-color:var(--ok); }
+  .tag.Burstable { color:var(--warn); border-color:var(--warn); }
+  .tag.BestEffort { color:var(--dim); }
+  .delta-neg { color:var(--warn); } .delta-zero { color:var(--dim); }
+  .bar { height:8px; background:var(--panel2); border-radius:4px; overflow:hidden; min-width:90px; }
+  .bar > i { display:block; height:100%; background:var(--accent); }
+  .bar > i.warn { background:var(--warn); } .bar > i.bad { background:var(--bad); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-size:12px; }
+  .kv b { color:var(--dim); font-weight:500; }
+  .statgrid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .stat { background:var(--panel2); border-radius:8px; padding:10px; }
+  .stat .v { font-size:18px; font-variant-numeric:tabular-nums; }
+  .stat .k { color:var(--dim); font-size:11px; }
+  .timeline { max-height:380px; overflow:auto; }
+  .tl-row { display:grid; grid-template-columns:120px 90px 130px 110px 1fr; gap:8px;
+    padding:6px 4px; border-bottom:1px solid var(--line); font-size:12px; }
+  .tl-row .kind { color:var(--accent); }
+  .tl-row .kind.Effective{color:var(--ok)} .tl-row .kind.Failed,.tl-row .kind.ApplyFailed,.tl-row .kind.Impossible,.tl-row .kind.Rejected{color:var(--bad)}
+  .tl-row .kind.Parked,.tl-row .kind.RetryQueued{color:var(--warn)}
+  .tl-row .kind.Restarted,.tl-row .kind.AgentRestart{color:var(--purple)}
+  code { background:var(--panel2); padding:1px 5px; border-radius:4px; font-size:11px; }
+  .ops { margin:4px 0 0; padding-left:16px; color:var(--dim); font-size:11px; }
+  .reqdetail { color:var(--dim); font-size:11px; margin-top:3px; white-space:normal; }
+  .manual { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+  .manual label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--dim); }
+  .manual input,.manual select { background:var(--panel2); border:1px solid var(--line); color:var(--txt);
+    border-radius:6px; padding:5px 8px; width:110px; }
+  .paused-banner { background:#3a2a12; border:1px solid var(--warn); color:var(--warn);
+    padding:6px 14px; font-size:12px; display:none; }
+  .paused-banner.on { display:block; }
+  .inflight-dot { color:var(--purple); font-weight:bold; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏔 雪场山脚机房 · 节点资源管理面板</h1>
+  <span class="clock" id="clock">--</span>
+  <div class="controls">
+    <button id="btn-pause">暂停模拟</button>
+    <button id="btn-step">单步执行</button>
+    <button id="btn-fail">注入一次运行时失败</button>
+    <button id="btn-restart">重启节点组件</button>
+  </div>
+</header>
+<div class="paused-banner" id="paused-banner">模拟已暂停 — 点击“单步执行”推进一个调度周期，或“恢复模拟”继续。</div>
+
+<main>
+  <!-- 资源账本 -->
+  <section class="panel col-4">
+    <h2>节点资源账本</h2>
+    <div id="ledger"></div>
+  </section>
+
+  <!-- 统计 -->
+  <section class="panel col-8">
+    <h2>请求统计与等待时间</h2>
+    <div class="statgrid" id="stats"></div>
+  </section>
+
+  <!-- 容器 -->
+  <section class="panel col-12">
+    <h2>容器规格：申请 / 实际生效 / 调整中（含取整差额与 QoS）</h2>
+    <div style="overflow:auto;max-height:420px">
+      <table id="ctr-table"><thead><tr>
+        <th>容器</th><th>状态</th><th>QoS</th><th>热调内存</th>
+        <th class="num">CPU申请 m</th><th class="num">生效份额 m</th><th class="num">份额差</th>
+        <th class="num">CPU上限 m</th><th class="num">生效配额 m</th><th class="num">配额差</th>
+        <th class="num">内存申请</th><th class="num">生效 high</th><th class="num">内存上限</th><th class="num">生效 max</th>
+        <th>重启/断网</th><th>调整中</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- 手动请求 -->
+  <section class="panel col-12">
+    <h2>手动提交调整请求（保持原 QoS 等级，否则会被拒绝）</h2>
+    <div class="manual">
+      <label>容器 <select id="m-ctr"></select></label>
+      <label>CPU 请求 (m) <input id="m-cpereq" type="number"></label>
+      <label>CPU 上限 (m) <input id="m-cpelim" type="number"></label>
+      <label>内存请求 (MiB) <input id="m-memreq" type="number"></label>
+      <label>内存上限 (MiB) <input id="m-memlim" type="number"></label>
+      <button id="btn-submit">提交请求</button>
+      <span id="m-msg" style="color:var(--dim)"></span>
+    </div>
+  </section>
+
+  <!-- 不可能 / 暂时不足 分开显示 -->
+  <section class="panel col-6">
+    <h2>⛔ 不可能满足（超过节点总量，不再重试）</h2>
+    <table id="impossible-table"><thead><tr><th>请求</th><th>容器</th><th class="wrap">原因 / 差额</th></tr></thead><tbody></tbody></table>
+  </section>
+  <section class="panel col-6">
+    <h2>⏳ 暂时不能满足（资源释放后自动重新判断）</h2>
+    <table id="temp-table"><thead><tr><th>请求</th><th>容器</th><th class="wrap">差额</th><th class="num">已等待</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <!-- 全部请求 -->
+  <section class="panel col-12">
+    <h2>全部调整请求（等待 / 生效耗时 / 重试 / 重启）</h2>
+    <div style="overflow:auto;max-height:360px">
+      <table id="req-table"><thead><tr>
+        <th>请求</th><th>容器</th><th>状态</th><th>尝试</th>
+        <th class="num">等待耗时</th><th class="num">生效耗时</th>
+        <th>重启断网</th><th class="wrap">期望 → 生效 / 说明</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- 时间线 -->
+  <section class="panel col-8">
+    <h2>调整经过时间线（提出 → 准入 → 两层写入 → 生效）</h2>
+    <div class="timeline" id="timeline"></div>
+  </section>
+
+  <!-- 换算规则 -->
+  <section class="panel col-4">
+    <h2>内核换算规则（取整说明）</h2>
+    <div id="rules" class="kv"></div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>
